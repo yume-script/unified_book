@@ -88,6 +88,9 @@ except ImportError:
     get_row_val = _utils_mod.get_row_val
     parse_bool = _utils_mod.parse_bool
 
+# 표지가 없는 책에 교보문고가 주는 안내 그림의 md5 (표지로 저장하지 않는다)
+KYOBO_PLACEHOLDER_COVER_MD5 = 'bfcb50282a9819f380b12ad010a6f197'
+
 # 교보문고(kyobo.py)는 requests/lxml에 의존하는 스크래핑 모듈이라 별도로 임포트한다.
 # 두 패키지가 설치되어 있지 않은 환경에서도 unified_book 플러그인 자체(알라딘/
 # 국립중앙도서관/구글)는 정상 동작해야 하므로, 실패 시 빈 리스트를 반환하는
@@ -459,17 +462,25 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
                 print(f"[UnifiedBook] 6단계(내 서재에 저장): 표지 이미지 다운로드 시작: {cover_url}")
                 try:
                     import os
-                    base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-                    covers_dir = os.path.join(base_dir, 'covers', str(library_id))
+                    try:
+                        from services.cover_storage_service import get_covers_dir
+                        covers_root = get_covers_dir()  # 코어 설정의 표지 저장 위치
+                    except ImportError:
+                        covers_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'covers'))
+                    covers_dir = os.path.join(covers_root, str(library_id))
                     os.makedirs(covers_dir, exist_ok=True)
-                    book_hash = hashlib.md5(os.path.basename(file_path).encode('utf-8')).hexdigest()
+                    # 코어와 같은 규칙(전체 경로). 파일명만 쓰면 다른 폴더의 같은 이름 책끼리 표지를 덮어쓴다.
+                    book_hash = hashlib.md5(file_path.encode('utf-8')).hexdigest()
                     cover_filename = f"book_{book_hash}.webp"
                     dest_path = os.path.join(covers_dir, cover_filename)
                     
                     req = urllib.request.Request(cover_url, headers={'User-Agent': 'Mozilla/5.0'})
                     with urllib.request.urlopen(req, timeout=15) as response:
-                        with Image.open(io.BytesIO(response.read())) as img:
-                            img.save(dest_path, "WEBP", quality=95)
+                        image_data = response.read()
+                    if hashlib.md5(image_data).hexdigest() == KYOBO_PLACEHOLDER_COVER_MD5:
+                        raise ValueError("표지가 없는 책의 안내 그림")
+                    with Image.open(io.BytesIO(image_data)) as img:
+                        img.save(dest_path, "WEBP", quality=95)
                     cover_filename = f"{library_id}/{cover_filename}"
                     print(f"[UnifiedBook] 6단계(내 서재에 저장): 표지 이미지 저장 완료: {cover_filename}")
                 except Exception as e:
@@ -510,7 +521,10 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
                           f"-> 기존 제목은 그대로 두고, 새 제목은 title_alias(별칭)에 저장")
 
             # 동적으로 UPDATE SET 절 구성 (isbn/title_alias는 컬럼이 실제로 있을 때만 포함)
-            set_parts = ["title = ?", "author = ?", "publisher = ?", "summary = ?", "link = ?", "release_date = ?"]
+            set_parts = ["title = ?"] + [
+                # 검색 결과에 없는 값으로 기존 정보를 지우지 않는다
+                f"{col} = COALESCE(NULLIF(?, ''), {col})"
+                for col in ("author", "publisher", "summary", "link", "release_date")]
             params = [final_title, item_data.get('author'), item_data.get('publisher'), final_summary,
                       item_data.get('link'), clean_pub_date]
 
