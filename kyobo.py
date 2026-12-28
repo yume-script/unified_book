@@ -25,7 +25,9 @@ ISBN은 상세페이지의 "기본정보" 표에서 별도로 읽는다. 이 모
 lxml이 필요하다 (requirements.txt 참고).
 """
 import re
+import copy
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from urllib.parse import quote, urljoin
 
@@ -41,6 +43,15 @@ USER_AGENT = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
               'AppleWebKit/537.36 (KHTML, like Gecko) '
               'Chrome/124.0.0.0 Safari/537.36')
 HEADERS = {'User-Agent': USER_AGENT, 'Accept-Language': 'ko-KR,ko;q=0.9'}
+# 상세페이지는 데스크톱 UA에 200과 0바이트 본문을 준다(2026-12-28 실측).
+DETAIL_HEADERS = {
+    'User-Agent': ('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) '
+                   'AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 '
+                   'Mobile/15E148 Safari/604.1'),
+    'Accept': 'text/html',
+    'Accept-Language': 'ko-KR,ko;q=0.9',
+}
+COVER_URL = 'https://contents.kyobobook.co.kr/sih/fit-in/458x0/pdt/%s.jpg'
 
 # 검색 결과 중 상세페이지까지 조회할 최대 개수 (전부 열면 느려짐)
 MAX_DETAIL_FETCH = 5
@@ -151,6 +162,8 @@ def _fill_from_search_hint(item, cand):
         pub_date = _parse_korean_date(cand['pubdate_text'])
         if pub_date:
             item['pubDate'] = pub_date.strftime('%Y-%m-%d')
+    if not item.get('cover'):
+        item['cover'] = _cover_from_isbn(item.get('isbn'))
 
 
 def _item_from_search_hint(cand):
@@ -163,7 +176,7 @@ def _item_from_search_hint(cand):
         'publisher': cand.get('publisher') or '',
         'description': '',
         'isbn': cand.get('isbn') or '',
-        'cover': '',
+        'cover': _cover_from_isbn(cand.get('isbn')),
         'link': cand['detail_url'],
         'source': '교보문고',
     }
@@ -180,11 +193,16 @@ def _item_from_search_hint(cand):
 
 def _fetch_detail(url):
     _log(f"상세페이지 요청: {url}")
-    resp = requests.get(url, headers=HEADERS, timeout=REQUEST_TIMEOUT)
-    resp.raise_for_status()
-    resp.encoding = 'utf-8'
-    raw = resp.text.strip()
+    raw = ''
+    for headers in (DETAIL_HEADERS, HEADERS):
+        resp = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
+        resp.raise_for_status()
+        resp.encoding = 'utf-8'
+        raw = resp.text.strip()
+        if raw:
+            break
     if not raw:
+        _log(f"상세페이지 본문이 비어 있음: {url}")
         return None
     root = fromstring(raw)
 
@@ -258,16 +276,15 @@ def _parse_authors(root):
 
     pairs, seen = [], set()
     for span in author_spans:
-        name_nodes = span.xpath('.//a')
-        if not name_nodes:
-            continue
-        name = re.sub(r'\s{2,}', ' ', name_nodes[0].text_content().strip())
-        if not name or name in seen:
-            continue
-        role_nodes = span.xpath('.//span[contains(@class,"text-gray-800")]')
+        # 공동 저자는 한 묶음에 이름이 여러 개다. 이름 사이 쉼표도 역할과
+        # 같은 클래스라, 묶음 바로 아래의 역할만 읽는다.
+        role_nodes = span.xpath('./span[contains(@class,"text-gray-800")]')
         role = role_nodes[0].text_content().strip() if role_nodes else ''
-        seen.add(name)
-        pairs.append((name, role))
+        for node in span.xpath('.//a'):
+            name = re.sub(r'\s{2,}', ' ', node.text_content()).strip().strip(',').strip()
+            if name and name not in seen:
+                seen.add(name)
+                pairs.append((name, role))
 
     if not pairs:
         return []
@@ -291,7 +308,9 @@ def _parse_basic_info_table(root):
         key = th[0].text_content().strip()
         val = re.sub(r'\s{2,}', ' ', td[0].text_content().strip())
         if key == 'ISBN':
-            isbn = re.sub(r'[^0-9Xx]', '', val) or val
+            # 외서는 "9781847941831 ( 1847941834 )"처럼 두 개가 함께 온다.
+            found = re.findall(r'(?<!\d)(?:97[89]\d{10}|\d{9}[\dXx])(?!\d)', val)
+            isbn = max(found, key=len) if found else None
         elif '발행' in key or '출시' in key:
             pubdate = _parse_korean_date(val)
     return isbn, pubdate
@@ -331,26 +350,36 @@ def _parse_korean_date(date_text):
     return None
 
 
+def _node_text(node):
+    """줄바꿈과 문단을 살려 일반 텍스트로 바꾼다."""
+    node = copy.deepcopy(node)
+    for junk in node.xpath('.//style|.//script|.//noscript|.//svg|.//button|.//img|.//comment()'):
+        if junk.getparent() is not None:
+            junk.drop_tree()  # 뒤따르는 본문은 남긴다
+    chunks = []
+
+    def walk(el):
+        # HTML 원문의 줄바꿈은 공백이고, br과 블록 태그만 줄바꿈이다.
+        chunks.append(re.sub(r'\s+', ' ', el.text or ''))
+        for child in el:
+            if child.tag == 'br':
+                chunks.append('\n')
+            else:
+                walk(child)
+                if child.tag in ('p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'):
+                    chunks.append('\n\n')
+            chunks.append(re.sub(r'\s+', ' ', child.tail or ''))
+
+    walk(node)
+    text = re.sub(r' {2,}', ' ', ''.join(chunks))
+    text = re.sub(r' *\n *', '\n', text)
+    return re.sub(r'\n{3,}', '\n\n', text).strip()
+
+
 def _parse_comments(root):
-    # #bookSimpleIntro(짧은 홍보문구, 있을 수도/없을 수도) +
-    # #bookDescription(본문 소개)을 이어붙인다. (일반 텍스트로 정제)
-    parts = []
-    simple = root.xpath('//div[@id="bookSimpleIntro"]')
-    if simple:
-        text = simple[0].text_content().strip()
-        if text:
-            parts.append(text)
-
-    desc = root.xpath('//div[@id="bookDescription"]')
-    if desc:
-        text = desc[0].text_content().strip()
-        if text:
-            parts.append(text)
-
-    comments = '\n\n'.join(parts)
-    while '  ' in comments:
-        comments = comments.replace('  ', ' ')
-    return comments
+    # #bookSimpleIntro(짧은 홍보문구, 없을 수도 있음) + #bookDescription(본문 소개)
+    nodes = root.xpath('//div[@id="bookSimpleIntro"]')[:1] + root.xpath('//div[@id="bookDescription"]')[:1]
+    return '\n\n'.join(text for text in map(_node_text, nodes) if text)
 
 
 def _parse_cover(root):
@@ -358,6 +387,11 @@ def _parse_cover(root):
     if og_image and 'noimage' not in og_image[0]:
         return og_image[0]
     return None
+
+
+def _cover_from_isbn(isbn):
+    match = re.fullmatch(r'97[89]\d{10}', str(isbn or ''))
+    return COVER_URL % match.group(0) if match else ''
 
 
 # ----------------------------------------------------------------------
@@ -383,23 +417,21 @@ def _search_internal(query, max_detail=MAX_DETAIL_FETCH):
         _log("후보 0건 — 검색결과 페이지 마크업이 바뀌었거나 차단되었을 수 있음")
         return []
 
-    items = []
-    for cand in candidates:
-        if len(items) >= max_detail:
-            break
-        detail_url = cand['detail_url']
+    def build(cand):
         item = None
         try:
-            item = _fetch_detail(detail_url)
+            item = _fetch_detail(cand['detail_url'])
         except Exception as e:
-            _log(f"상세페이지 조회 실패({detail_url}): {e}")
-
-        if item:
-            _fill_from_search_hint(item, cand)
-            items.append(item)
-        else:
+            _log(f"상세페이지 조회 실패({cand['detail_url']}): {e}")
+        if not item:
             # 상세 파싱이 실패해도 목록 정보만으로 최소 항목을 만들어 반환
-            items.append(_item_from_search_hint(cand))
+            return _item_from_search_hint(cand)
+        _fill_from_search_hint(item, cand)
+        return item
+
+    # 동시에 조회하되 결과는 검색 순서를 지킨다.
+    with ThreadPoolExecutor(max_workers=max_detail) as executor:
+        items = list(executor.map(build, candidates[:max_detail]))
 
     _log(f"최종 반환 {len(items)}건")
     return items
