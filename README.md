@@ -5,9 +5,9 @@ BookOasis 미디어 서버에서 코어 수정 없이 메타데이터 검색과 
 > ⚠️ **알라딘 OpenAPI 종료(2026-10-30)**: 1.8.0부터 알라딘 검색을 빼고 교보문고를 1순위로, 예스24 Open API(무료 키)를 2순위로 씁니다. 알라딘 홈페이지는 robots.txt로 자동 조회를 금지하고 있어 직접 검색하지 않습니다.
 >
 > - ISBN 검색: 교보문고 → 예스24 → 구글
-> - 제목 검색: 교보문고 → 예스24 → 리디북스 → 구글 (기준 저자는 교보문고에서 정함)
+> - 제목 검색: 교보문고 → 예스24 → 리디북스 → 네이버 → 카카오페이지 → 구글 (기준 저자는 교보문고에서 정함)
 
-> ⚠️ **네이버 도서 API 지원 종료**: 네이버 Open API가 정상 동작하지 않아 관련 연동 코드를 전부 제거했습니다(`naver.py` 삭제, `NAVER_ID`/`NAVER_SECRET` 설정 항목 삭제). 
+> 🆕 **네이버·카카오페이지 검색(1.9.0)**: 제목 검색 때 네이버웹툰, 네이버시리즈(만화·웹소설), 카카오페이지(웹툰·웹소설)도 찾습니다. 키가 필요 없고 설정(`SEARCH_WEB`)에서 끌 수 있습니다. 네이버 도서 Open API는 쓰지 않습니다.
 
 ---
 
@@ -79,6 +79,8 @@ plugins/metadata/unified_book/
 ├── unified_book.py       # 메인 코어 플러그인 (흐름 제어 및 DB 트랜잭션)
 ├── kyobo.py               # 교보문고 검색 (제목/ISBN)
 ├── yes24.py               # 예스24 Open API 검색 (제목/ISBN, 무료 키 필요)
+├── naver.py               # 네이버웹툰·네이버시리즈 검색 (제목)
+├── kakao.py               # 카카오페이지 검색 (제목)
 ├── ridi.py                # 리디북스 검색 (제목)
 ├── nlk.py                 # 국립중앙도서관 Seoji 검색 (title→author 자동 폴백, ISBN 전용 API)
 ├── google.py               # 구글 검색 (intitle/inauthor/isbn 필드 한정 검색)
@@ -87,8 +89,6 @@ plugins/metadata/unified_book/
 ├── settings.css          # 환경설정 탭 카드 전용 입력 폼 스타일
 └── VERSION               # 자동 업데이트 추적용 버전 파일
 ```
-
-> `naver.py`는 네이버 API 미동작으로 제거되었습니다.
 
 ---
 
@@ -111,6 +111,7 @@ plugins/metadata/unified_book/
 | :--- | :--- | :---: |
 | `NLK_CERT_KEY` | 국립중앙도서관 Seoji 인증키 | 선택 |
 | `YES24_KEY` | 예스24 Open API Key | 선택 |
+| `SEARCH_WEB` | 네이버·카카오페이지 검색 (기본 켜짐) | 선택 |
 | `GOOGLE_API_KEY` | Google API Key | 선택 |
 | `GEMINI_API_KEY` | Gemini/LiteLLM API Key (판권지 AI 판독) | 선택 |
 | `LITELLM_ENDPOINT` | LiteLLM API 주소 | 선택 |

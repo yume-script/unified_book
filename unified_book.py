@@ -127,6 +127,26 @@ except ImportError:
             return []
 
 
+# 네이버(웹툰·시리즈)와 카카오페이지. 자동 업데이트 도중 새 파일이 아직 없어도 나머지 검색은 되게 한다.
+def _optional_search(module_name, function_name):
+    try:
+        return getattr(_import_local_module(module_name), function_name)
+    except Exception as e:
+        print(f"[UnifiedBook] {module_name} 모듈 로드 실패 -> 해당 검색 비활성화: {e}")
+        return lambda query, api_key=None: []
+
+
+search_naver_web = _optional_search("naver", "search_naver_web")
+search_kakao_page = _optional_search("kakao", "search_kakao_page")
+WEB_SOURCES = ('네이버', '카카오페이지')
+
+
+def _web_query(query):
+    """웹툰·웹소설은 작품 단위라 '제목 12권', '제목 1-30화 (완결)' 의 권·화 표시를 떼고 찾는다."""
+    stripped = re.sub(r'(?:\s*[-_~]?\s*(?:제?\s*\d+(?:\s*[-~]\s*\d+)?\s*(?:권|화|회|부)?|\s\(?(?:완결|완)\)?))+\s*$', '', query).strip()
+    return stripped if _normalize_title(stripped) else query
+
+
 class UnifiedBookMetadataProvider(BaseMetadataProvider):
     id = "unified_book"
     name = "통합 도서 검색"
@@ -136,7 +156,7 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
         "enabled": True,
         "provider": "github-raw",
         "raw_base_url": "https://raw.githubusercontent.com/yume-script/unified_book/refs/heads/main/",
-        "files": ["unified_book.py", "nlk.py", "google.py", "ridi.py", "kyobo.py", "yes24.py", "utils_unified.py", "settings.html", "settings.css", "__init__.py", "VERSION"],
+        "files": ["unified_book.py", "nlk.py", "google.py", "ridi.py", "kyobo.py", "yes24.py", "naver.py", "kakao.py", "utils_unified.py", "settings.html", "settings.css", "__init__.py", "VERSION"],
         "version_file": "VERSION",
         "version_key": "plugin version",
         "show_sample_update_button": True,
@@ -147,6 +167,7 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
          "default": "sqlite", "required": False},
         {"key": "NLK_CERT_KEY", "label": "국립중앙도서관 Seoji 인증키", "type": "text", "required": False},
         {"key": "YES24_KEY", "label": "예스24 Open API Key", "type": "text", "required": False},
+        {"key": "SEARCH_WEB", "label": "네이버·카카오페이지(웹툰·웹소설) 검색", "type": "checkbox", "default": True, "required": False},
         {"key": "GOOGLE_API_KEY", "label": "Google API Key", "type": "text", "required": False},
         {"key": "GEMINI_API_KEY", "label": "Gemini/LiteLLM API Key", "type": "text", "required": False},
         {"key": "LITELLM_ENDPOINT", "label": "LiteLLM API 주소 (선택)", "type": "text", "required": False},
@@ -288,8 +309,17 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
                             if norm_query not in "".join(re.findall(r'\w+', original_title.replace('_', ''))).lower():
                                 continue
 
+                        # 웹툰·웹소설은 종이책과 저자 표기(필명·영문)가 달라 저자 대신 제목으로 거른다.
+                        # 같은 제목의 책·웹툰·웹소설은 서로 다른 작품이므로 중복으로 합치지 않는다.
+                        is_web = source_name in WEB_SOURCES
+                        label = item.get('source') or source_name if is_web else source_name
+                        if is_web:
+                            wanted, found = _normalize_title(_web_query(clean_query_base)), _normalize_title(original_title)
+                            if not found or (wanted not in found and found not in wanted):
+                                continue
+
                         # 저자 필터: 기준 저자와 일치하지 않으면 제외 (ISBN 없는 상태에서만 적용됨)
-                        if author_filter:
+                        if author_filter and not is_web:
                             if not _authors_match(author_filter, item.get('author', '')):
                                 excluded_by_author += 1
                                 continue
@@ -320,11 +350,11 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
                             else:
                                 item['title'] = f"[{source_name}/ISBN] {original_title} *"
                         else:
-                            item['title'] = f"[{source_name}] {original_title}"
+                            item['title'] = f"[{label}] {original_title}"
 
                         item['description'] = re.sub(r'^\[.*?\]\s*', '', item.get('description', '')) if 'description' in item else ''
 
-                        candidates.append((order_index.get(source_name, 999), norm, item))
+                        candidates.append((order_index.get(source_name, 999), (label, norm) if is_web else norm, item))
                         kept_count += 1
                     if author_filter and excluded_by_author:
                         print(f"[UnifiedBook] 5단계(서점 동시 검색): '{source_name}' 저자 불일치로 {excluded_by_author}건 제외")
@@ -409,8 +439,12 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
                 ('리디북스', search_ridi, ()),
                 ('구글', search_google, (config.get("GOOGLE_API_KEY"),)),
             ]
+            if parse_bool(config.get("SEARCH_WEB", True), default=True):
+                web_query = _web_query(clean_query_base)
+                sources_title += [('네이버', lambda q: search_naver_web(web_query), ()),
+                                  ('카카오페이지', lambda q: search_kakao_page(web_query), ())]
             results = _execute_search(sources_title, clean_query_base, is_isbn_mode=False,
-                                       source_order=['교보문고', '예스24', '리디북스', '구글'],
+                                       source_order=['교보문고', '예스24', '리디북스', '네이버', '카카오페이지', '구글'],
                                        author_filter=reference_author or None)
 
         print(f"[UnifiedBook] ===== 검색 종료 | 최종 {len(results)}건 반환 =====")
