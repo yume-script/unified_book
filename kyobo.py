@@ -2,7 +2,7 @@
 """
 교보문고(KyoboBook) 검색 연동 모듈.
 
-unified_book 플러그인의 aladin.py / nlk.py / google.py와 동일한 인터페이스
+unified_book 플러그인의 nlk.py / google.py와 동일한 인터페이스
 (search_kyobo / search_kyobo_isbn -> item dict 리스트)를 따른다.
 
 교보문고에는 인증키가 필요한 공개 서지검색 API가 없어(2026-08 기준),
@@ -395,7 +395,7 @@ def _cover_from_isbn(isbn):
 
 
 # ----------------------------------------------------------------------
-# 공개 인터페이스: aladin.py / nlk.py / google.py와 동일한 계약
+# 공개 인터페이스: nlk.py / google.py와 동일한 계약
 # ----------------------------------------------------------------------
 
 def _search_internal(query, max_detail=MAX_DETAIL_FETCH):
@@ -438,7 +438,7 @@ def _search_internal(query, max_detail=MAX_DETAIL_FETCH):
 
 
 def search_kyobo(query, api_key=None):
-    """제목/키워드 검색. api_key는 aladin.py/nlk.py와 인터페이스를 맞추기 위한
+    """제목/키워드 검색. api_key는 nlk.py와 인터페이스를 맞추기 위한
     자리이며 실제로 사용하지 않는다 (교보문고는 별도 인증키가 필요한 공개
     서지검색 API가 없어 사이트 스크래핑 방식을 사용한다)."""
     return _search_internal(query)

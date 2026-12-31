@@ -50,8 +50,8 @@ def format_date(date_str):
 def get_high_res_url(url, source):
     """서점 API별 커버 이미지 최고해상도 원본 치환 및 파라미터 정제"""
     if not url: return url
-    if source == '알라딘':
-        url = url.replace('coversum.jpg', 'cover500.jpg').replace('covermid.jpg', 'cover500.jpg')
+    if source == '예스24':
+        url = re.sub(r'(/goods/\d+)/(?:S|M|L)$', r'\1/XL', url)
     elif source == '네이버':
         if '?' in url: url = url.split('?')[0]
     elif source == '구글':

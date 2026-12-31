@@ -1,6 +1,6 @@
 <div class="ubs-plugin-panel">
   <div class="ubs-plugin-title">통합 도서 검색 설정 (Ver 1.6.4)</div>
-  <div class="ubs-plugin-desc">국립중앙도서관, 알라딘, 구글의 도서 오픈 API 데이터를 동시에 조회하고, ISBN/제목 기준으로 하나의 도서 정보로 합성하여 채워 넣습니다.</div>
+  <div class="ubs-plugin-desc">교보문고, 예스24, 리디북스, 구글의 도서 데이터를 동시에 조회하고, ISBN/제목 기준으로 하나의 도서 정보로 합성하여 채워 넣습니다.</div>
 
   <!-- 데이터베이스 유형 선택 -->
   <div class="ubs-plugin-field">
@@ -23,15 +23,27 @@
     </div>
   </div>
 
-  <!-- 알라딘 OpenAPI 설정 -->
+  <!-- 예스24 Open API 설정 -->
   <div class="ubs-plugin-field">
-    <label for="ubs-aladin-key">알라딘 OpenAPI TTBKey</label>
+    <label for="ubs-yes24-key">예스24 Open API Key</label>
     <div class="ubs-input-container">
-      <input id="ubs-aladin-key" type="text" name="ALADIN_KEY" placeholder="예: ttbabcdef123456" />
-      <p class="hint">알라딘 OpenAPI 페이지에서 발급받은 TTBKey를 정확히 입력하세요.</p>
+      <input id="ubs-yes24-key" type="text" name="YES24_KEY" placeholder="비워 두면 예스24는 건너뜁니다" />
+      <p class="hint"><a href="https://developers.yes24.com" target="_blank" rel="noopener noreferrer">예스24 개발자센터</a>에서 무료로 발급받은 키를 입력하세요. (알라딘 OpenAPI는 2026-10-30 종료)</p>
     </div>
   </div>
   
+  <!-- 네이버·카카오페이지 검색 -->
+  <div class="ubs-plugin-field">
+    <div class="ubs-label-spacer"></div>
+    <div class="ubs-input-container">
+      <label class="ubs-checkbox-label" for="ubs-search-web">
+        <input id="ubs-search-web" type="checkbox" name="SEARCH_WEB" value="true" checked />
+        <span>네이버·카카오페이지(웹툰·웹소설)도 검색</span>
+      </label>
+      <p class="hint">제목으로 찾을 때 네이버웹툰, 네이버시리즈, 카카오페이지 결과를 함께 보여 줍니다. 인증키는 필요 없습니다.</p>
+    </div>
+  </div>
+
   <!-- 구글 Books API 설정 -->
   <div class="ubs-plugin-field">
     <label for="ubs-google-key">Google Books API Key</label>
@@ -100,11 +112,11 @@
     </div>
   </details>
 
-  <!-- 표지(Cover) 및 서지정보 우선순위: 알라딘 > 국립중앙도서관 > 구글 순으로 고정 -->
+  <!-- 표지(Cover) 및 서지정보 우선순위: 교보문고 > 예스24 > 리디북스 > 구글 순으로 고정 -->
   <div class="ubs-plugin-field">
     <div class="ubs-label-spacer"></div>
     <div class="ubs-input-container">
-      <p class="hint">여러 API에서 같은 책이 검색되면, 표지·서지정보(제목/저자/출판사/출간일 등) 모두 <strong>알라딘 &gt; 국립중앙도서관 &gt; 구글</strong> 순으로 값이 있는 소스를 우선 채택합니다.</p>
+      <p class="hint">여러 API에서 같은 책이 검색되면, 표지·서지정보(제목/저자/출판사/출간일 등) 모두 <strong>교보문고 &gt; 예스24 &gt; 리디북스 &gt; 구글</strong> 순으로 값이 있는 소스를 우선 채택합니다.</p>
     </div>
   </div>
 </div>
