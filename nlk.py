@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 국립중앙도서관(NLK) 서지정보 유통지원시스템(Seoji) Open API 검색 모듈.
-unified_book 플러그인의 aladin.py / naver.py / google.py와 동일한 인터페이스
+unified_book 플러그인의 naver.py / google.py와 동일한 인터페이스
 (search_nlk / search_nlk_isbn -> item dict 리스트)를 따른다.
 """
 import json

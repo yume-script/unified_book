@@ -59,7 +59,7 @@ def _import_local_module(module_name):
 
 # 임포트 안정성 확보 (패키지 로드 실패 시 경로 우회 동적 임포트 실행)
 try:
-    from .aladin import search_aladin, search_aladin_isbn
+    from .yes24 import search_yes24, search_yes24_isbn
     from .nlk import search_nlk, search_nlk_isbn
     from .google import search_google
     from .utils_unified import (
@@ -67,13 +67,13 @@ try:
         compare_isbns, extract_isbn_from_epub, extract_isbn_from_pdf, get_row_val, parse_bool
     )
 except ImportError:
-    _aladin_mod = _import_local_module("aladin")
+    _yes24_mod = _import_local_module("yes24")
     _nlk_mod = _import_local_module("nlk")
     _google_mod = _import_local_module("google")
     _utils_mod = _import_local_module("utils_unified")
     
-    search_aladin = _aladin_mod.search_aladin
-    search_aladin_isbn = _aladin_mod.search_aladin_isbn
+    search_yes24 = _yes24_mod.search_yes24
+    search_yes24_isbn = _yes24_mod.search_yes24_isbn
     search_nlk = _nlk_mod.search_nlk
     search_nlk_isbn = _nlk_mod.search_nlk_isbn
     search_google = _google_mod.search_google
@@ -92,7 +92,7 @@ except ImportError:
 KYOBO_PLACEHOLDER_COVER_MD5 = 'bfcb50282a9819f380b12ad010a6f197'
 
 # 교보문고(kyobo.py)는 requests/lxml에 의존하는 스크래핑 모듈이라 별도로 임포트한다.
-# 두 패키지가 설치되어 있지 않은 환경에서도 unified_book 플러그인 자체(알라딘/
+# 두 패키지가 설치되어 있지 않은 환경에서도 unified_book 플러그인 자체(예스24/
 # 국립중앙도서관/구글)는 정상 동작해야 하므로, 실패 시 빈 리스트를 반환하는
 # 자리표시 함수로 대체하고 교보문고 소스만 비활성화한다.
 try:
@@ -136,7 +136,7 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
         "enabled": True,
         "provider": "github-raw",
         "raw_base_url": "https://raw.githubusercontent.com/yume-script/unified_book/refs/heads/main/",
-        "files": ["unified_book.py", "aladin.py", "nlk.py", "google.py", "ridi.py", "kyobo.py", "yes24.py", "utils_unified.py", "settings.html", "settings.css", "__init__.py", "VERSION"],
+        "files": ["unified_book.py", "nlk.py", "google.py", "ridi.py", "kyobo.py", "yes24.py", "utils_unified.py", "settings.html", "settings.css", "__init__.py", "VERSION"],
         "version_file": "VERSION",
         "version_key": "plugin version",
         "show_sample_update_button": True,
@@ -146,7 +146,7 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
          "options": [{"value": "sqlite", "label": "SQLite"}, {"value": "mariadb", "label": "MariaDB"}],
          "default": "sqlite", "required": False},
         {"key": "NLK_CERT_KEY", "label": "국립중앙도서관 Seoji 인증키", "type": "text", "required": False},
-        {"key": "ALADIN_KEY", "label": "알라딘 TTBKey", "type": "text", "required": False},
+        {"key": "YES24_KEY", "label": "예스24 Open API Key", "type": "text", "required": False},
         {"key": "GOOGLE_API_KEY", "label": "Google API Key", "type": "text", "required": False},
         {"key": "GEMINI_API_KEY", "label": "Gemini/LiteLLM API Key", "type": "text", "required": False},
         {"key": "LITELLM_ENDPOINT", "label": "LiteLLM API 주소 (선택)", "type": "text", "required": False},
@@ -244,7 +244,7 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
         def _execute_search(sources, s_query, is_isbn_mode, source_order, author_filter=None):
             # ⚠️ 중복 제목 제거는 API 응답 도착 순서가 아니라, source_order 우선순위로 정렬한
             # *다음에* 수행한다. 도착 순서로 먼저 제거해버리면 낮은 우선순위 소스가 먼저 응답했을 때
-            # 그 항목이 자리를 차지해버려서, 나중에 도착한 더 높은 우선순위 소스(예: 알라딘)의
+            # 그 항목이 자리를 차지해버려서, 나중에 도착한 더 높은 우선순위 소스(예: 교보문고)의
             # 동일 제목 항목이 "중복"으로 걸러지는 문제가 생긴다 (우선순위가 사실상 무의미해짐).
             candidates = []  # (정렬용 순위, 중복판정용 정규화 제목, item)
             order_index = {name: i for i, name in enumerate(source_order)}
@@ -365,15 +365,16 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
             else:
                 print("[UnifiedBook] 4단계(ISBN 정밀 조회): 국립중앙도서관 인증키 미설정 -> 참고 조회 건너뜀")
 
-            # ISBN이 일치하면 제목과 무관하게 채택. 알라딘 -> 구글 순으로 우선순위 고정
-            # (교보문고/리디북스는 ISBN 조회가 불가능하므로 이 경쟁에는 관여하지 않음)
-            print(f"[UnifiedBook] 4단계(ISBN 정밀 조회): 알라딘 -> 구글 순으로 ISBN 일치 도서 조회: {search_query}")
+            # ISBN이 일치하면 제목과 무관하게 채택. 교보문고 -> 예스24 -> 구글 순으로 우선순위 고정
+            # (리디북스는 전자책 ISBN이라 종이책과 달라 이 경쟁에는 관여하지 않음)
+            print(f"[UnifiedBook] 4단계(ISBN 정밀 조회): 교보문고 -> 예스24 -> 구글 순으로 ISBN 일치 도서 조회: {search_query}")
             sources_isbn = [
-                ('알라딘', search_aladin_isbn, (config.get("ALADIN_KEY"),)),
+                ('교보문고', search_kyobo_isbn, ()),
+                ('예스24', search_yes24_isbn, (config.get("YES24_KEY"),)),
                 ('구글', search_google, (config.get("GOOGLE_API_KEY"),)),
             ]
             results = _execute_search(sources_isbn, search_query, is_isbn_mode=True,
-                                       source_order=['알라딘', '구글'])
+                                       source_order=['교보문고', '예스24', '구글'])
             print(f"[UnifiedBook] 4단계(ISBN 정밀 조회): ISBN으로 찾은 결과 {len(results)}건")
 
         # 2차 백업 검색 (Fallback):
@@ -381,30 +382,35 @@ class UnifiedBookMetadataProvider(BaseMetadataProvider):
         if not results:
             print(f"[UnifiedBook] 4단계(제목+저자 검색): ISBN으로는 결과가 없어서 제목+저자 검색으로 전환: '{clean_query_base}'")
 
-            # 저자 필터의 기준(reference)을 정하기 위해 최우선순위 소스(알라딘)를 먼저 단독 조회.
-            # 알라딘 자체는 뒤이은 5단계 병렬 검색에서 다시 한번 조회되므로 약간의 중복 호출이 있지만,
-            # 로직을 단순하게 유지하기 위한 의도적인 선택이다.
+            # 저자 필터의 기준(reference)은 최우선순위 소스인 교보문고에서 정한다. 검색어와 제목이
+            # 맞는 첫 결과의 저자만 쓰고(엉뚱한 책의 저자로 나머지를 걸러내지 않도록), 조회한 결과는
+            # 5단계에서 그대로 다시 써서 같은 요청을 두 번 보내지 않는다.
             reference_author = ''
+            kyobo_items = []
             try:
-                probe_items = search_aladin(clean_query_base, config.get("ALADIN_KEY"))
-                if probe_items:
-                    reference_author = probe_items[0].get('author', '')
-                    print(f"[UnifiedBook] 4단계(제목+저자 검색): 알라딘 결과의 저자='{reference_author}' 를 기준 저자로 채택 "
+                kyobo_items = search_kyobo(clean_query_base)
+                for item in kyobo_items:
+                    norm_title = _normalize_title(item.get('title', '')).replace('_', '')
+                    if norm_title and item.get('author') and (norm_query in norm_title or norm_title in norm_query):
+                        reference_author = item['author']
+                        break
+                if reference_author:
+                    print(f"[UnifiedBook] 4단계(제목+저자 검색): 교보문고 결과의 저자='{reference_author}' 를 기준 저자로 채택 "
                           f"(이후 이 저자와 다른 도서는 제외)")
                 else:
-                    print("[UnifiedBook] 4단계(제목+저자 검색): 알라딘에 결과가 없어 기준 저자를 못 정함 -> 저자 필터 없이 진행")
+                    print("[UnifiedBook] 4단계(제목+저자 검색): 교보문고에 제목이 맞는 결과가 없어 기준 저자를 못 정함 -> 저자 필터 없이 진행")
             except Exception as e:
-                print(f"[UnifiedBook] 4단계(제목+저자 검색): 알라딘 사전 조회 실패({e}) -> 저자 필터 없이 진행")
+                print(f"[UnifiedBook] 4단계(제목+저자 검색): 교보문고 사전 조회 실패({e}) -> 저자 필터 없이 진행")
 
             # 국립중앙도서관은 ISBN 기반 제목 확보가 목적이므로, ISBN이 없는 이 상태에는 관여하지 않음
             sources_title = [
-                ('알라딘', search_aladin, (config.get("ALADIN_KEY"),)),
-                ('교보문고', search_kyobo, ()),
+                ('교보문고', lambda q: kyobo_items, ()),
+                ('예스24', search_yes24, (config.get("YES24_KEY"),)),
                 ('리디북스', search_ridi, ()),
                 ('구글', search_google, (config.get("GOOGLE_API_KEY"),)),
             ]
             results = _execute_search(sources_title, clean_query_base, is_isbn_mode=False,
-                                       source_order=['알라딘', '교보문고', '리디북스', '구글'],
+                                       source_order=['교보문고', '예스24', '리디북스', '구글'],
                                        author_filter=reference_author or None)
 
         print(f"[UnifiedBook] ===== 검색 종료 | 최종 {len(results)}건 반환 =====")

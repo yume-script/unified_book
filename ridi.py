@@ -2,7 +2,7 @@
 """
 리디북스(RIDI Books) 검색 연동 모듈.
 
-unified_book 플러그인의 aladin.py / nlk.py / google.py / kyobo.py와 동일한
+unified_book 플러그인의 nlk.py / google.py / kyobo.py와 동일한
 인터페이스(search_ridi / search_ridi_isbn -> item dict 리스트)를 따른다.
 
 이전 버전은 검색결과 페이지 안의 `__NEXT_DATA__`(Next.js) JSON을 직접 파싱하는
@@ -27,7 +27,7 @@ curl_cffi를 우선 사용하고(권장, requirements.txt에 포함됨), 없으�
 그래도 403이 뜬다면 요청 빈도가 너무 잦거나(서버 IP 평판 문제) 리디북스 쪽
 페이지 구조가 또 바뀐 것이니 이 모듈의 파싱 로직을 다시 점검해야 한다.
 
-도서 결정 로직 상, 리디북스는 ISBN 검색 소스로 참여하지 않는다 — 알라딘/구글만
+도서 결정 로직 상, 리디북스는 ISBN 검색 소스로 참여하지 않는다 — 교보문고/예스24/구글만
 ISBN 정밀조회에 참여한다 (기존 대화에서 확정된 스펙). `search_ridi_isbn()`은
 이 규칙에 따라 항상 빈 리스트를 즉시 반환해, 불필요한 스크래핑 요청을 만들지 않는다.
 """
@@ -287,7 +287,7 @@ def _detail_to_item(detail, cand):
 
 
 # ----------------------------------------------------------------------
-# 공개 인터페이스: aladin.py / nlk.py / google.py / kyobo.py와 동일한 계약
+# 공개 인터페이스: nlk.py / google.py / kyobo.py와 동일한 계약
 # ----------------------------------------------------------------------
 
 def _search_internal(query, tab=DEFAULT_TAB, max_detail=MAX_DETAIL_FETCH):
@@ -333,6 +333,6 @@ def search_ridi(query, api_key=None):
 
 def search_ridi_isbn(isbn, api_key=None):
     """도서 결정 로직 상, 리디북스는 ISBN 정밀조회 소스로 참여하지 않는다
-    (알라딘 -> 구글 순으로만 ISBN 검색 — 이전 대화에서 확정된 스펙).
+    (교보문고 -> 예스24 -> 구글 순으로만 ISBN 검색 — 이전 대화에서 확정된 스펙).
     불필요한 요청을 만들지 않기 위해 항상 빈 리스트를 즉시 반환한다."""
     return []
